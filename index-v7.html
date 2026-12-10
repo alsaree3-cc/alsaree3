@@ -5523,6 +5523,50 @@
                 window._x45 = { open: false, rest: '', o: '', w: '' }; if (window._ld && window._ld.tab === 'x45') window._ld.tab = '';
             });
         };
+        // v8.3: خانة «متأخر 45 دقيقة» على بطاقة كل موظف عند المسؤول (تُسجَّل باسم الموظف عبر alsaree3_order_add_admin)
+        window._x45a = window._x45a || { emp: '', rest: '', o: '', w: '' };
+        window._x45aToggle = (emp) => { const s = window._x45a; window._x45a = (s.emp === emp) ? { emp: '', rest: '', o: '', w: '' } : { emp: emp, rest: '', o: '', w: '' }; try { render(); } catch (e) {} const f = document.getElementById('x45a-order'); if (f) f.focus(); };
+        window._x45AdminHtml = (emp) => {
+            const s = window._x45a, open = s.emp === emp, esc = sanitize(emp).replace(/'/g, '&#39;');
+            let h = '<button type="button" class="tk-btn" onclick="window._x45aToggle(\'' + esc + '\')" style="width:100%;margin-bottom:8px;background:#fff7ed;color:#9a3412;border-color:#fdba74;">⏰ متأخر 45 دقيقة ' + (open ? '▴' : '▾') + '</button>';
+            if (!open) return h;
+            return h + '<div class="ord-panel" style="--c:#c2410c;margin-bottom:10px;"><div class="op-t">⏰ طلب متأخر 45 دقيقة</div>'
+                + '<div class="tk-row" style="margin-bottom:6px;"><input id="x45a-rest" type="text" maxlength="60" autocomplete="off" placeholder="اسم المطعم (اختياري)" class="tk-input" style="direction:rtl;" value="' + sanitize(s.rest) + '" oninput="window._x45a.rest=this.value">'
+                + '<input id="x45a-order" type="text" inputmode="numeric" maxlength="30" autocomplete="off" placeholder="رقم الطلب *" class="tk-input" style="flex:0 0 38%;" value="' + sanitize(s.o) + '" oninput="window._x45a.o=this.value" onkeydown="if(event.key===\'Enter\'){var n=document.getElementById(\'x45a-why\');if(n)n.focus();}"></div>'
+                + '<div class="tk-row" style="margin-bottom:6px;"><input id="x45a-why" type="text" list="x45a-list" maxlength="80" autocomplete="off" placeholder="سبب التأخير * (اختر أو اكتب)" class="tk-input" style="direction:rtl;" value="' + sanitize(s.w) + '" oninput="window._x45a.w=this.value" onkeydown="if(event.key===\'Enter\')window.addX45Admin()">' + _dl('x45a-list', _X80_REASONS) + '</div>'
+                + '<div class="tk-row" style="margin:0;"><button type="button" onclick="window.addX45Admin(this)" class="tk-btn" style="width:100%;background:#c2410c;color:#fff;border-color:#c2410c;">⏰ تسجيل الطلب</button></div></div>';
+        };
+        window.addX45Admin = async (b) => {
+            if (loggedInId !== '__admin__') return;
+            const s = window._x45a, emp = s.emp, o = String(s.o || '').trim(), w = String(s.w || '').trim().replace(/\s+/g, ' ').slice(0, 80), rest = String(s.rest || '').trim().replace(/\s+/g, ' ').slice(0, 40);
+            if (!emp) return;
+            if (!o) { const e = document.getElementById('x45a-order'); if (e) e.focus(); return; }
+            if (!/^[0-9A-Za-z؀-ۿ#_\-\/]{1,30}$/.test(o)) { alert('⚠️ رقم الطلب غير صالح'); return; }
+            if (!w) { alert('⚠️ اكتب سبب التأخير أولاً'); const e = document.getElementById('x45a-why'); if (e) e.focus(); return; }
+            if (!_checkWriteRate()) return;
+            const reason = (TAG_X45 + w + (rest ? ' — المطعم: ' + rest : '')).slice(0, 100);
+            const d = employeesData[emp] || {};
+            const kinds = d.currentTask === 'توزيع' ? ['dispatch_late', 'accept_late'] : ['accept_late', 'dispatch_late'];
+            if (b && b.classList) b.classList.add('busy');
+            let err = null;
+            for (const k of kinds) {
+                const { error } = await supabaseClient.rpc('alsaree3_order_add_admin', { p_employee: emp, p_order: o, p_kind: k, p_date: getTodayDateString(), p_reason: reason });
+                if (!error) { err = null; break; }
+                err = error;
+                if (!(String(error.message || '').indexOf('duplicate') !== -1 || error.code === '23505')) break;
+            }
+            if (b && b.classList) b.classList.remove('busy');
+            if (err) {
+                const em = String(err.message || ''); console.error('[X45Admin]', err);
+                alert((em.indexOf('duplicate') !== -1 || err.code === '23505') ? '⚠️ رقم الطلب هذا مسجّل مسبقاً اليوم كطلب متأخر' : em.startsWith('[A3]') ? '⚠️ ' + em.slice(4) : '❌ تعذّر التسجيل: ' + em.slice(0, 150));
+                return;
+            }
+            try { sendLateToSheet(o, 'متأخر 45 دقيقة: ' + w, rest); } catch (e) {}
+            window._x45a = { emp: '', rest: '', o: '', w: '' };
+            try { render(); } catch (e) {}
+            _tkToast('⏰ سُجّل الطلب المتأخر 45 د #' + o + ' باسم ' + (d.name || emp));
+            try { refreshOrderCounts(true); } catch (e) {}
+        };
         window.addDrv = async (b) => {
             const s = window._drv, o = String(s.o || '').trim(), w = String(s.w || '').trim().replace(/\s+/g, ' ').slice(0, 60), dn = String(s.n || '').trim().replace(/\s+/g, ' ').slice(0, 25);
             if (!o) { const e = document.getElementById('drv-order'); if (e) e.focus(); return; }
@@ -6726,6 +6770,7 @@
                         }
                     }
                 }
+                if (isAdmin && i !== '__admin__') taskExtra += window._x45AdminHtml(i);
                 if (i === loggedInId && !isAdmin) {
                     if (d.currentTask !== 'قبول') taskExtra += window._extraTabs(d.currentTask);
                     taskExtra += window._myPerfHtml(i, d);
@@ -6775,7 +6820,7 @@
                     </div>`;
             }
             const _di = document.getElementById('disp-input'), _dv = _di ? _di.value : '', _df = !!_di && document.activeElement === _di;
-            const _ae = document.activeElement, _aeId = (_ae && ['late-input', 'late-reason', 'acc-rest', 'acc-why', 'acc-ph', 'cnl-rest', 'cnl-order', 'cnl-why', 'cnl-ph', 'disp-rest', 'disp-order', 'disp-driver', 'x80-rest', 'x80-order', 'x80-why', 'x45-rest', 'x45-order', 'x45-why', 'drv-order', 'drv-why', 'drv-name', 'qr-ph', 'qr-o', 'qr-txt'].indexOf(_ae.id) !== -1) ? _ae.id : null;
+            const _ae = document.activeElement, _aeId = (_ae && ['late-input', 'late-reason', 'acc-rest', 'acc-why', 'acc-ph', 'cnl-rest', 'cnl-order', 'cnl-why', 'cnl-ph', 'disp-rest', 'disp-order', 'disp-driver', 'x80-rest', 'x80-order', 'x80-why', 'x45-rest', 'x45-order', 'x45-why', 'x45a-rest', 'x45a-order', 'x45a-why', 'drv-order', 'drv-why', 'drv-name', 'qr-ph', 'qr-o', 'qr-txt'].indexOf(_ae.id) !== -1) ? _ae.id : null;
             const _aeSel = _aeId ? [_ae.selectionStart, _ae.selectionEnd] : null;
             document.getElementById('app').innerHTML = h;
             if (_dv || _df) {
@@ -10198,7 +10243,7 @@
 <script>
 /* ===== v8.0: كشف النسخة الجديدة — إذا رُفعت نسخة أحدث من index.html يظهر شريط تحديث للجميع ===== */
 (function () {
-    window.A3_BUILD = '2026.12.10-v8.2';
+    window.A3_BUILD = '2026.12.10-v8.3';
     let shown = false;
     function banner() {
         if (shown) return; shown = true;
