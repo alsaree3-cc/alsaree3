@@ -4172,6 +4172,54 @@
             }
             window._arRender();
         };
+        // 📥 تحميل سجل المطاعم كملف Excel (نفس الفترة والموظف المختارين): ورقة التكرار + ورقة التفاصيل
+        window.exportAccRest = async () => {
+            if (loggedInId !== '__admin__') return;
+            const st = document.getElementById('ar-status');
+            const say = (m, bad) => { if (st) { st.textContent = m; st.style.color = bad ? '#b91c1c' : '#475569'; } };
+            const g = id => (document.getElementById(id) || {}).value || '';
+            let from = g('ar-from'), to = g('ar-to'); if (from > to) { const t = from; from = to; to = t; }
+            if (!window._arData || window._arData.from !== from || window._arData.to !== to) { say('⏳ جاري التحميل...'); await window.loadAccRest(); }
+            const D = window._arData; if (!D) { say('⚠️ تعذّر جلب البيانات', true); return; }
+            const emp = g('ar-emp');
+            const acc = D.rows.filter(r => !emp || (r[4] || '—') === emp);
+            const late = (D.late || []).filter(r => r[2] !== 'إبلاغ واتساب' && (!emp || (r[1] || '—') === emp));
+            const det = acc.map(r => [r[2] || '', '✅ قبول', String(r[0] || ''), String(r[5] || ''), String(r[1] || ''), r[4] || '', r[3] || ''])
+                .concat(late.map(r => [r[4] || '', '⏱️ تأخير — ' + (r[2] || ''), String(r[0] || ''), String(r[6] || ''), String(r[3] || ''), r[1] || '', r[5] || '']));
+            if (!det.length) { say('لا توجد بيانات في هذه الفترة.', true); return; }
+            const rkey = n => _normAr(String(n || '')).toLowerCase().replace(/\s+/g, ' ').trim();
+            const R = {};
+            det.forEach(r => { const k = rkey(r[0]) || '—'; const o = (R[k] = R[k] || { name: r[0] || '(بدون اسم)', a: [], l: [] }); (r[1].indexOf('قبول') !== -1 ? o.a : o.l).push(r[2] + ' ' + r[3] + ' #' + r[4] + ' (' + r[5] + ')'); });
+            const sum = Object.keys(R).map(k => R[k]).sort((x, y) => (y.a.length + y.l.length) - (x.a.length + x.l.length) || x.name.localeCompare(y.name, 'ar'))
+                .map(o => [o.name, o.a.length, o.l.length, o.a.length + o.l.length, (o.a.length > 1 || o.l.length > 1 || (o.a.length && o.l.length)) ? 'نعم' : '', o.a.sort().join(' | '), o.l.sort().join(' | ')]);
+            // عمود «كم مرة تكرر المطعم» بجنب كل طلب بورقة التفاصيل
+            det.forEach(r => { const o = R[rkey(r[0]) || '—']; r.splice(1, 0, o.a.length + o.l.length, o.a.length, o.l.length); });
+            det.sort((x, y) => (y[1] - x[1]) || String(x[0]).localeCompare(String(y[0]), 'ar') || String(x[5] + ' ' + x[6]).localeCompare(String(y[5] + ' ' + y[6])));
+            say('⏳ جاري تجهيز ملف Excel...');
+            try {
+                const lib = await _loadExcelJS();
+                const wb = new lib.Workbook(); wb.creator = 'Alsaree3'; wb.created = new Date();
+                const font = { name: 'Arial', size: 11 };
+                const bd = { style: 'thin', color: { argb: 'FFE2E8F0' } }, border = { top: bd, bottom: bd, left: bd, right: bd };
+                const sheet = (name, color, head, rows) => {
+                    const ws = wb.addWorksheet(name, { views: [{ rightToLeft: true, state: 'frozen', ySplit: 1 }], properties: { tabColor: { argb: 'FF' + color } } });
+                    const hr = ws.getRow(1);
+                    head.forEach((h, i) => { const c = hr.getCell(i + 1); c.value = h; c.font = { ...font, bold: true, color: { argb: 'FFFFFFFF' } }; c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF' + color } }; c.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true }; c.border = border; });
+                    hr.height = 24;
+                    rows.forEach((r, ri) => { const row = ws.getRow(2 + ri); r.forEach((v, i) => { const c = row.getCell(i + 1); c.value = typeof v === 'number' ? v : String(v == null ? '' : v); c.font = font; c.border = border; c.alignment = { vertical: 'middle', horizontal: typeof v === 'number' ? 'center' : 'right', wrapText: String(v || '').length > 40 }; if (ri % 2) c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } }; }); });
+                    head.forEach((h, i) => { let w = String(h).length + 4; rows.slice(0, 500).forEach(r => { w = Math.max(w, Math.min(60, String(r[i] == null ? '' : r[i]).length + 3)); }); ws.getColumn(i + 1).width = Math.max(10, w); });
+                    if (rows.length) ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: head.length } };
+                };
+                sheet('تكرار المطاعم', '9F1239', ['اسم المطعم', 'مرات القبول', 'مرات التأخير', 'المجموع', 'مكرر؟', 'تواريخ القبول (تاريخ وقت #طلب (موظف))', 'تواريخ التأخير (تاريخ وقت #طلب (موظف))'], sum);
+                sheet('التفاصيل', '1D4ED8', ['اسم المطعم', 'كم مرة تكرر (المجموع)', 'مرات القبول', 'مرات التأخير', 'النوع', 'التاريخ', 'الوقت', 'رقم الطلب', 'الموظف', 'السبب'], det);
+                const buf = await wb.xlsx.writeBuffer();
+                const a = document.createElement('a');
+                a.href = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+                a.download = 'Alsaree3_restaurants_' + from + (from === to ? '' : '_' + to) + (emp ? '_' + emp : '') + '.xlsx';
+                document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+                say('✅ تم التنزيل: ' + sum.length + ' مطعم · ' + acc.length + ' قبول · ' + late.length + ' تأخير' + (D.note ? ' ' + D.note : ''), !!D.note);
+            } catch (e) { console.error('[ExportAccRest]', e); say('❌ تعذّر تجهيز ملف Excel (تحقق من الإنترنت)', true); }
+        };
         window._arRender = () => {
             const body = document.getElementById('ar-body'), D = window._arData; if (!body || !D) return;
             const emp = (document.getElementById('ar-emp') || {}).value || '';
@@ -4695,7 +4743,9 @@
                    + '<span style="font-weight:800;">من</span><input id="ar-from" type="date" value="' + sanitize(date) + '" style="border:1px solid #94a3b8;border-radius:8px;padding:4px 8px;font-weight:700;">'
                    + '<span style="font-weight:800;">إلى</span><input id="ar-to" type="date" value="' + sanitize(date) + '" style="border:1px solid #94a3b8;border-radius:8px;padding:4px 8px;font-weight:700;">'
                    + '<select id="ar-emp" onchange="window._arRender()" style="border:1px solid #94a3b8;border-radius:10px;padding:5px 8px;font-weight:800;font-family:Cairo,sans-serif;"><option value="">👥 كل الموظفين</option></select>'
-                   + '<button onclick="window.loadAccRest()" style="background:#1d4ed8;color:#fff;border:none;font-weight:900;cursor:pointer;font-family:Cairo,sans-serif;border-radius:10px;padding:6px 14px;">عرض</button></div>'
+                   + '<button onclick="window.loadAccRest()" style="background:#1d4ed8;color:#fff;border:none;font-weight:900;cursor:pointer;font-family:Cairo,sans-serif;border-radius:10px;padding:6px 14px;">عرض</button>'
+                   + '<button onclick="window.exportAccRest()" style="background:#16a34a;color:#fff;border:none;font-weight:900;cursor:pointer;font-family:Cairo,sans-serif;border-radius:10px;padding:6px 14px;">📥 تحميل Excel</button></div>'
+                   + '<div id="ar-status" style="margin-top:4px;font-size:0.75rem;font-weight:700;color:#475569;"></div>'
                    + '<div id="ar-body" style="margin-top:8px;"></div></div>';
                 setTimeout(() => { try { window.loadAccRest(); } catch (e) {} }, 0);
 
@@ -8465,7 +8515,7 @@
 
         console.log('%c[Alsaree3 v6] البيانات كلها على Supabase (محمية بـ RLS)', 'color:#16a34a;font-weight:bold');
     </script>
-<div id="ver-tag" style="position:fixed !important;top:auto !important;bottom:calc(6px + env(safe-area-inset-bottom, 0px)) !important;left:8px !important;right:auto !important;z-index:9980;font-size:10px;color:#94a3b8;background:rgba(255,255,255,.7);border-radius:6px;padding:1px 6px;font-family:sans-serif;direction:ltr;pointer-events:none;">v2026.12.12-v8.7</div>
+<div id="ver-tag" style="position:fixed !important;top:auto !important;bottom:calc(6px + env(safe-area-inset-bottom, 0px)) !important;left:8px !important;right:auto !important;z-index:9980;font-size:10px;color:#94a3b8;background:rgba(255,255,255,.7);border-radius:6px;padding:1px 6px;font-family:sans-serif;direction:ltr;pointer-events:none;">v2026.12.12-v8.8</div>
 <!-- ===== Alsaree3 — إصلاحات v6.5.1 =====
      الصقه في index.html قبل سطر </body> مباشرة (بعد كل السكربتات الموجودة).
      لا يغيّر أي شيء آخر في الملف، ويمكن حذفه بأي وقت للرجوع للوضع السابق. -->
@@ -10381,7 +10431,7 @@
 <script>
 /* ===== v8.0: كشف النسخة الجديدة — إذا رُفعت نسخة أحدث من index.html يظهر شريط تحديث للجميع ===== */
 (function () {
-    window.A3_BUILD = '2026.12.12-v8.7';
+    window.A3_BUILD = '2026.12.12-v8.8';
     let shown = false;
     function banner() {
         if (shown) return; shown = true;
