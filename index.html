@@ -4151,6 +4151,80 @@
             const a = document.createElement('a'); a.href = url; a.download = fileName; document.body.appendChild(a); a.click(); a.remove();
             setTimeout(() => URL.revokeObjectURL(url), 3000);
         };
+        // ===== 🍽️ سجل المطاعم المقبولة (للمسؤول): رقم الطلب + اسم المطعم + الموظف + التاريخ والوقت =====
+        window.loadAccRest = async () => {
+            if (loggedInId !== '__admin__') return;
+            const body = document.getElementById('ar-body'); if (!body) return;
+            const g = id => (document.getElementById(id) || {}).value || '';
+            let from = g('ar-from'), to = g('ar-to');
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) { body.innerHTML = '<div style="color:#b91c1c;font-weight:800;">⚠️ اختر التاريخ (من / إلى)</div>'; return; }
+            if (from > to) { const t = from; from = to; to = t; }
+            body.innerHTML = '<div style="color:#64748b;font-weight:700;font-size:0.8rem;">⏳ جاري التحميل...</div>';
+            let res = null;
+            let lres = null;
+            try { [res, lres] = await Promise.all([window.exportOrders('accept', true, from, to), window.exportOrders('late', true, from, to)]); } catch (e) { console.warn('[AccRest]', e); }
+            // التأخير: [التاريخ، الموظف، النوع، رقم الطلب، المطعم، السبب، الوقت]
+            window._arData = { rows: (res && res.rows) || [], late: (lres && lres.rows) || [], note: (res && res.note) || '', from, to };
+            const sel = document.getElementById('ar-emp');
+            if (sel) {
+                const cur = sel.value, names = [...new Set(window._arData.rows.map(r => r[4] || '—').concat(window._arData.late.map(r => r[1] || '—')))].sort((a, b) => a.localeCompare(b, 'ar'));
+                sel.innerHTML = '<option value="">👥 كل الموظفين</option>' + names.map(n => '<option value="' + sanitize(n) + '"' + (n === cur ? ' selected' : '') + '>' + sanitize(n) + '</option>').join('');
+            }
+            window._arRender();
+        };
+        window._arRender = () => {
+            const body = document.getElementById('ar-body'), D = window._arData; if (!body || !D) return;
+            const emp = (document.getElementById('ar-emp') || {}).value || '';
+            const rows = D.rows.filter(r => !emp || (r[4] || '—') === emp);
+            // تعبئة اسم المطعم في بطاقة «✅ مقبولة» للطلبات اليدوية
+            const rMap = {}; D.rows.forEach(r => { if (r[2]) rMap[String(r[1])] = r[2]; });
+            document.querySelectorAll('.acc-rest-slot').forEach(el => { const n = rMap[el.getAttribute('data-ord')]; el.textContent = n ? '🍽️ ' + n : ''; });
+            const late = (D.late || []).filter(r => r[2] !== 'إبلاغ واتساب' && (!emp || (r[1] || '—') === emp));
+            const restKey0 = n => _normAr(String(n || '')).toLowerCase().replace(/\s+/g, ' ').trim();
+            // 🔁 حسب المطعم: كم مرة تكرر بالقبول وكم مرة بالتأخير
+            const R = {};
+            const addR = (name, typ, r) => { const k = restKey0(name); if (!k) return; const o = (R[k] = R[k] || { name: name, acc: [], late: [] }); o[typ].push(r); };
+            rows.forEach(r => addR(r[2], 'acc', { d: r[0], t: r[5], o: r[1], e: r[4] }));
+            late.forEach(r => addR(r[4], 'late', { d: r[0], t: r[6], o: r[3], e: r[1], w: r[5], k: r[2] }));
+            const rk = Object.keys(R).sort((a, b) => (R[b].acc.length + R[b].late.length) - (R[a].acc.length + R[a].late.length) || R[a].name.localeCompare(R[b].name, 'ar'));
+            const both = rk.filter(k => R[k].acc.length && R[k].late.length).length, repAcc = rk.filter(k => R[k].acc.length > 1).length, repLate = rk.filter(k => R[k].late.length > 1).length;
+            const dl = (arr, col) => arr.slice().sort((a, b) => String(a.d + ' ' + a.t).localeCompare(String(b.d + ' ' + b.t))).map(x => '<div style="color:' + col + ';white-space:nowrap;direction:ltr;text-align:right;font-size:0.72rem;">' + sanitize(String(x.d || '')) + ' ' + sanitize(String(x.t || '')) + ' · #' + sanitize(String(x.o || '')) + ' · ' + sanitize(String(x.e || '')) + '</div>').join('');
+            const cnt = (n, bg, col) => n ? '<b style="background:' + bg + ';color:' + col + ';border-radius:999px;padding:0 9px;">' + n + '</b>' : '<span style="color:#cbd5e1;">0</span>';
+            const restHtml = rk.length ? '<details open style="background:#fff;border:1px solid #fecaca;border-radius:12px;padding:6px 10px;margin-bottom:8px;">'
+                + '<summary style="cursor:pointer;font-weight:900;font-size:0.85rem;color:#9f1239;">🔁 تكرار المطاعم (قبول / تأخير) — ' + rk.length + ' مطعم'
+                + '<div style="font-weight:700;font-size:0.72rem;color:#475569;margin-top:2px;">مكرر بالقبول: <b>' + repAcc + '</b> · مكرر بالتأخير: <b>' + repLate + '</b> · بالقبول والتأخير معاً: <b>' + both + '</b></div></summary>'
+                + '<div style="overflow-x:auto;max-height:360px;overflow-y:auto;margin-top:4px;"><table style="width:100%;border-collapse:collapse;font-size:0.8rem;text-align:right;"><thead><tr style="background:#fff1f2;font-weight:900;">'
+                + '<th style="padding:4px 6px;">🍽️ المطعم</th><th style="padding:4px 6px;text-align:center;">✅ قبول</th><th style="padding:4px 6px;text-align:center;">⏱️ تأخير</th><th style="padding:4px 6px;">📅 التواريخ (تاريخ · وقت · رقم الطلب · الموظف)</th></tr></thead><tbody>'
+                + rk.map(k => { const o = R[k], hot = o.acc.length > 1 || o.late.length > 1 || (o.acc.length && o.late.length);
+                    return '<tr style="border-top:1px solid #fee2e2;' + (hot ? 'background:#fffbeb;' : '') + '"><td style="padding:4px 6px;font-weight:900;">' + (hot ? '🔁 ' : '') + sanitize(o.name) + '</td>'
+                        + '<td style="padding:4px 6px;text-align:center;">' + cnt(o.acc.length, '#dbeafe', '#1e40af') + '</td>'
+                        + '<td style="padding:4px 6px;text-align:center;">' + cnt(o.late.length, '#fee2e2', '#b91c1c') + '</td>'
+                        + '<td style="padding:4px 6px;">' + dl(o.acc, '#1e40af') + dl(o.late, '#b91c1c') + '</td></tr>'; }).join('')
+                + '</tbody></table></div></details>' : '';
+            if (!rows.length) { body.innerHTML = restHtml + '<div style="color:#64748b;font-weight:700;font-size:0.82rem;">لا توجد طلبات مقبولة في هذه الفترة.' + (D.note ? '<br><span style="color:#b91c1c;">' + sanitize(D.note) + '</span>' : '') + '</div>'; return; }
+            const per = {}; rows.forEach(r => { const k = r[4] || '—'; (per[k] = per[k] || []).push(r); });
+            const restKey = r => _normAr(String(r[2] || '')).toLowerCase().replace(/\s+/g, ' ').trim();
+            const nRest = new Set(rows.filter(r => r[2]).map(restKey)).size;
+            const multi = D.from !== D.to;
+            let h = restHtml + '<div style="font-weight:800;font-size:0.8rem;margin:6px 0;">👤 حسب الموظف — المجموع: <b>' + rows.length + '</b> طلب مقبول · <b>' + nRest + '</b> مطعم مختلف</div>'
+                  + (D.note ? '<div style="color:#b91c1c;font-weight:700;font-size:0.75rem;margin-bottom:6px;">' + sanitize(D.note) + '</div>' : '');
+            Object.keys(per).sort((a, b) => per[b].length - per[a].length).forEach(k => {
+                const list = per[k].slice().sort((a, b) => String(a[0] + ' ' + a[5]).localeCompare(String(b[0] + ' ' + b[5])));
+                const rs = new Set(list.filter(r => r[2]).map(restKey)).size;
+                h += '<details' + (Object.keys(per).length === 1 ? ' open' : '') + ' style="background:#fff;border:1px solid #bfdbfe;border-radius:12px;padding:6px 10px;margin-bottom:6px;">'
+                   + '<summary style="cursor:pointer;font-weight:900;font-size:0.85rem;">👤 ' + sanitize(k) + ' — <span style="background:#dbeafe;border-radius:999px;padding:0 8px;">' + list.length + ' طلب</span> <span style="font-size:0.75rem;opacity:.8;">(' + rs + ' مطعم)</span></summary>'
+                   + '<div style="overflow-x:auto;max-height:320px;overflow-y:auto;margin-top:4px;"><table style="width:100%;border-collapse:collapse;font-size:0.8rem;text-align:right;"><thead><tr style="background:#eff6ff;font-weight:900;">'
+                   + '<th style="padding:4px 6px;">#</th><th style="padding:4px 6px;">🍽️ اسم المطعم</th><th style="padding:4px 6px;">رقم الطلب</th><th style="padding:4px 6px;">📅 التاريخ</th><th style="padding:4px 6px;">🕒 الوقت</th><th style="padding:4px 6px;">السبب</th></tr></thead><tbody>'
+                   + list.map((r, i) => '<tr style="border-top:1px solid #dbeafe;"><td style="padding:4px 6px;color:#64748b;">' + (i + 1) + '</td>'
+                       + '<td style="padding:4px 6px;font-weight:900;">' + (r[2] ? sanitize(r[2]) : '<span style="color:#cbd5e1;">—</span>') + '</td>'
+                       + '<td style="padding:4px 6px;font-weight:800;direction:ltr;text-align:right;">#' + sanitize(String(r[1])) + '</td>'
+                       + '<td style="padding:4px 6px;white-space:nowrap;direction:ltr;text-align:right;">' + sanitize(String(r[0] || '')) + '</td>'
+                       + '<td style="padding:4px 6px;white-space:nowrap;direction:ltr;text-align:right;">' + sanitize(String(r[5] || '')) + '</td>'
+                       + '<td style="padding:4px 6px;opacity:.8;">' + sanitize(String(r[3] || '')) + '</td></tr>').join('')
+                   + '</tbody></table></div></details>';
+            });
+            body.innerHTML = h;
+        };
         window.exportOrders = async (kind, collect, fromArg, toArg) => {
             if (loggedInId !== '__admin__') return;
             const g = id => (document.getElementById(id) || {}).value || '';
@@ -4410,6 +4484,18 @@
                         c.font = { ...font, bold: true, color: { argb: ev ? 'FF3730A3' : 'FF166534' } }; c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: ev ? 'FFE0E7FF' : 'FFDCFCE7' } }; c.alignment = { horizontal: 'center', vertical: 'middle' }; });
                     if (sh.data.rows.length) ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: sh.data.head.length } };
                 });
+                // 🔁 ورقة «تكرار المطاعم»: لكل مطعم كم مرة بالقبول وكم مرة بالتأخير + التواريخ
+                try {
+                    const RR = {}, rkey = n => _normAr(String(n || '')).toLowerCase().replace(/\s+/g, ' ').trim();
+                    const addRR = (name, typ, txt) => { const k = rkey(name); if (!k) return; const o = (RR[k] = RR[k] || { name: String(name).trim(), acc: [], late: [] }); o[typ].push(txt); };
+                    accM.rows.forEach(r => addRR(r[3], 'acc', r[1] + ' ' + r[6] + ' #' + r[2] + ' (' + keyName(r[5]) + ')'));
+                    lateM.rows.forEach(r => { if (r[3] === 'إبلاغ واتساب') return; addRR(r[5], 'late', r[1] + ' ' + r[7] + ' #' + r[4] + ' (' + keyName(r[2]) + ')'); });
+                    const rr = Object.keys(RR).map(k => RR[k]).sort((a, b) => (b.acc.length + b.late.length) - (a.acc.length + a.late.length) || a.name.localeCompare(b.name, 'ar'))
+                        .map(o => [o.name, o.acc.length, o.late.length, o.acc.length + o.late.length, (o.acc.length > 1 || o.late.length > 1 || (o.acc.length && o.late.length)) ? 'نعم' : '', o.acc.sort().join(' | '), o.late.sort().join(' | ')]);
+                    const wsR = wb.addWorksheet('تكرار المطاعم', { views: [{ rightToLeft: true, state: 'frozen', ySplit: 1 }], properties: { tabColor: { argb: 'FF9F1239' } } });
+                    addTable(wsR, ['اسم المطعم', 'مرات القبول', 'مرات التأخير', 'المجموع', 'مكرر؟', 'تواريخ القبول (تاريخ وقت #طلب (موظف))', 'تواريخ التأخير (تاريخ وقت #طلب (موظف))'], rr.length ? rr : [['لا توجد بيانات في هذه الفترة']], '9F1239', 1);
+                    if (rr.length) wsR.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: 7 } };
+                } catch (e) { console.warn('[ExportRepeat]', e); }
                 const buf = await wb.xlsx.writeBuffer();
                 const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
                 const a = document.createElement('a');
@@ -4593,6 +4679,7 @@
                                 + '<b style="min-width:54px;">' + _nm(x.employee_key) + '</b>'
                                 + '<span style="font-weight:800;direction:ltr;">#' + sanitize(String(x.order_no)) + '</span>'
                                 + '<span style="opacity:.7;direction:ltr;">' + (x.created_at ? _tm(x.created_at) : '') + '</span>'
+                                + (kd === 'accept' ? '<span class="acc-rest-slot" data-ord="' + sanitize(String(x.order_no)) + '" style="font-weight:800;"></span>' : '')
                                 + '<span style="flex:1;"></span>'
                                 + (canEditOrders && x.id != null ? ib('✏️', 'window.adminEditOrder(' + Number(x.id) + ')', '#93c5fd', '#1d4ed8', 'تعديل') + ib('🗑️', 'window.adminDelOrder(' + Number(x.id) + ')', '#fca5a5', '#b91c1c', 'حذف') : '')
                                 + (why ? '<div style="flex-basis:100%;font-weight:700;opacity:.9;">📝 ' + sanitize(why) + '</div>'
@@ -4601,6 +4688,16 @@
                         }).join('') + '</div></details>';
                 });
                 if (og) h += '<div style="font-weight:900;color:#334155;margin:4px 0;font-size:0.9rem;">📦 الطلبات اليدوية</div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px;margin-bottom:10px;">' + og + '</div>';
+                // 🍽️ سجل المطاعم المقبولة: لكل موظف كم مطعم قبل + اسم المطعم + التاريخ والوقت (من شيت القبول)
+                h += '<div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:16px;padding:10px 12px;margin-bottom:12px;color:#1e3a8a;">'
+                   + '<div style="font-weight:900;margin-bottom:6px;font-size:0.9rem;">🍽️ سجل المطاعم المقبولة</div>'
+                   + '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">'
+                   + '<span style="font-weight:800;">من</span><input id="ar-from" type="date" value="' + sanitize(date) + '" style="border:1px solid #94a3b8;border-radius:8px;padding:4px 8px;font-weight:700;">'
+                   + '<span style="font-weight:800;">إلى</span><input id="ar-to" type="date" value="' + sanitize(date) + '" style="border:1px solid #94a3b8;border-radius:8px;padding:4px 8px;font-weight:700;">'
+                   + '<select id="ar-emp" onchange="window._arRender()" style="border:1px solid #94a3b8;border-radius:10px;padding:5px 8px;font-weight:800;font-family:Cairo,sans-serif;"><option value="">👥 كل الموظفين</option></select>'
+                   + '<button onclick="window.loadAccRest()" style="background:#1d4ed8;color:#fff;border:none;font-weight:900;cursor:pointer;font-family:Cairo,sans-serif;border-radius:10px;padding:6px 14px;">عرض</button></div>'
+                   + '<div id="ar-body" style="margin-top:8px;"></div></div>';
+                setTimeout(() => { try { window.loadAccRest(); } catch (e) {} }, 0);
 
                 // سجل قديم للقبول (بدون أرقام)
                 const oldAcc = data.filter(t => t.kind === 'accept');
@@ -8368,7 +8465,7 @@
 
         console.log('%c[Alsaree3 v6] البيانات كلها على Supabase (محمية بـ RLS)', 'color:#16a34a;font-weight:bold');
     </script>
-<div id="ver-tag" style="position:fixed !important;top:auto !important;bottom:calc(6px + env(safe-area-inset-bottom, 0px)) !important;left:8px !important;right:auto !important;z-index:9980;font-size:10px;color:#94a3b8;background:rgba(255,255,255,.7);border-radius:6px;padding:1px 6px;font-family:sans-serif;direction:ltr;pointer-events:none;">v2026.12.11-v8.6</div>
+<div id="ver-tag" style="position:fixed !important;top:auto !important;bottom:calc(6px + env(safe-area-inset-bottom, 0px)) !important;left:8px !important;right:auto !important;z-index:9980;font-size:10px;color:#94a3b8;background:rgba(255,255,255,.7);border-radius:6px;padding:1px 6px;font-family:sans-serif;direction:ltr;pointer-events:none;">v2026.12.12-v8.7</div>
 <!-- ===== Alsaree3 — إصلاحات v6.5.1 =====
      الصقه في index.html قبل سطر </body> مباشرة (بعد كل السكربتات الموجودة).
      لا يغيّر أي شيء آخر في الملف، ويمكن حذفه بأي وقت للرجوع للوضع السابق. -->
@@ -10284,7 +10381,7 @@
 <script>
 /* ===== v8.0: كشف النسخة الجديدة — إذا رُفعت نسخة أحدث من index.html يظهر شريط تحديث للجميع ===== */
 (function () {
-    window.A3_BUILD = '2026.12.11-v8.6';
+    window.A3_BUILD = '2026.12.12-v8.7';
     let shown = false;
     function banner() {
         if (shown) return; shown = true;
