@@ -1478,7 +1478,9 @@
 
             // 🏢 الموظف (غير المسؤول) لا يدخل إلا من شبكة (إنترنت) الشركة — بدون فحص موقع.
             //    الفحص يتم على السيرفر، وإذا فشل الفحص أو تعذّر الاتصال يُمنع الدخول (لا يُسمح به افتراضياً).
-            if (profile.role !== 'admin') {
+            // v8.9: فحص شبكة الشركة عند الدخول مطفي — الموظف يدخل من أي إنترنت (طلب المسؤول 2026-12-17). للتفعيل: true
+            const NET_LOGIN_CHECK = false;
+            if (NET_LOGIN_CHECK && profile.role !== 'admin') {
                 btn.textContent = 'Checking network...';
                 let netOk = null, netFailed = false;
                 try {
@@ -10431,7 +10433,7 @@
 <script>
 /* ===== v8.0: كشف النسخة الجديدة — إذا رُفعت نسخة أحدث من index.html يظهر شريط تحديث للجميع ===== */
 (function () {
-    window.A3_BUILD = '2026.12.12-v8.8';
+    window.A3_BUILD = '2026.12.17-v8.9';
     let shown = false;
     function banner() {
         if (shown) return; shown = true;
