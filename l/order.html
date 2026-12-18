@@ -114,6 +114,10 @@
   if (!slug) return fatal('<p class="font-bold">الرابط غير مكتمل</p><p class="mt-2 text-sm text-slate-500">اطلب من البائع رابط الحجز الصحيح.</p>');
 
   if (cfg.APP_NAME) document.title = "احجز قطعتك | " + cfg.APP_NAME;
+  db.rpc("shop_status", { p_slug: slug }).then(({ data }) => {
+    if (data && !data.active) return fatal('<p class="font-bold">المتجر غير متاح حالياً</p><p class="mt-2 text-sm text-slate-500">تأكد من الرابط أو تواصل مع البائع.</p>');
+    if (data && data.name) { $("title").textContent = "احجز قطعتك من " + data.name; document.title = data.name + " | احجز قطعتك"; }
+  });
   $("form").classList.remove("hidden");
 
   // تذكّر بيانات الزبون للطلب الثاني بنفس اللايف
@@ -199,6 +203,7 @@
     if (error) return showError("صار خطأ بالاتصال، حاول مرة ثانية.");
     if (!data || !data.ok) {
       const err = data && data.error;
+      if (err === "shop_closed") return fatal('<p class="font-bold">المتجر غير متاح حالياً</p>');
       if (err === "out_of_stock") { showError("نفدت الكمية"); loadProducts(); return; }
       if (err === "not_enough") return showError(`الكمية المتوفرة ${data.stock} فقط. قلل الكمية.`);
       return showError("تأكد من تعبئة كل الحقول.");

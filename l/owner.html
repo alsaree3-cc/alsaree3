@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex" />
+  <title>لوحة المالك | دفتر طلبات اللايف</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>window.tailwind && (tailwind.config = { theme: { extend: { fontFamily: { sans: ['"IBM Plex Sans Arabic"', 'system-ui', 'sans-serif'] } } } })</script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="config.js"></script>
+  <script src="common.js"></script>
+  <style>input, select, textarea { font-size: 16px; }</style>
+</head>
+<body class="min-h-screen bg-slate-100 font-sans text-slate-800 antialiased">
+
+  <!-- الدخول -->
+  <section id="loginView" class="flex min-h-screen items-center justify-center p-4">
+    <form id="loginForm" class="w-full max-w-sm space-y-4 rounded-2xl bg-white p-6 shadow-lg">
+      <div class="text-center">
+        <div class="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-900 text-2xl text-white">👑</div>
+        <h1 class="text-xl font-bold">لوحة المالك</h1>
+        <p class="text-sm text-slate-500">إدارة البايعين والاشتراكات</p>
+      </div>
+      <div>
+        <label class="mb-1 block text-sm font-semibold" for="oPin">رمز المالك</label>
+        <input id="oPin" type="password" dir="ltr" autocomplete="current-password" class="w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-3 outline-none focus:border-fuchsia-500" />
+      </div>
+      <p id="loginErr" class="hidden rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-700"></p>
+      <button class="w-full rounded-xl bg-slate-900 py-3 font-bold text-white">دخول</button>
+    </form>
+  </section>
+
+  <div id="appView" class="hidden">
+    <header class="sticky top-0 z-20 border-b border-slate-200 bg-white/90 backdrop-blur">
+      <div class="mx-auto flex max-w-6xl items-center gap-2 px-4 py-3">
+        <span class="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-900 text-white">👑</span>
+        <div><p class="text-sm font-bold leading-tight">لوحة المالك</p><p class="text-xs text-slate-500">دفتر طلبات اللايف</p></div>
+        <div class="ms-auto flex gap-2">
+          <button id="refresh" class="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold hover:bg-slate-50">🔄 تحديث</button>
+          <button id="logout" class="rounded-lg px-3 py-2 text-sm text-slate-500 hover:bg-slate-100">خروج</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="mx-auto max-w-6xl space-y-5 px-4 py-5">
+      <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div class="rounded-2xl bg-white p-4 shadow-sm"><p class="text-xs text-slate-500">البايعين</p><p id="stSellers" class="text-2xl font-bold">0</p></div>
+        <div class="rounded-2xl bg-white p-4 shadow-sm"><p class="text-xs text-emerald-600">المفعّلين</p><p id="stActive" class="text-2xl font-bold text-emerald-600">0</p></div>
+        <div class="rounded-2xl bg-white p-4 shadow-sm"><p class="text-xs text-slate-500">كل الطلبات</p><p id="stOrders" class="text-2xl font-bold">0</p></div>
+        <div class="rounded-2xl bg-white p-4 shadow-sm"><p class="text-xs text-indigo-600">طلبات آخر 7 أيام</p><p id="st7d" class="text-2xl font-bold text-indigo-600">0</p></div>
+      </div>
+
+      <div class="grid gap-5 lg:grid-cols-3">
+        <section class="rounded-2xl bg-white p-4 shadow-sm">
+          <h2 class="mb-3 font-bold">➕ إضافة بايع جديد</h2>
+          <form id="addForm" class="space-y-2">
+            <input id="sName" placeholder="اسم المتجر (مثلاً: بوتيك نور)" required class="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2.5 outline-none focus:border-fuchsia-500" />
+            <input id="sSlug" dir="ltr" placeholder="المعرّف بالإنگليزي (مثلاً: noor)" required class="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2.5 text-right lowercase outline-none focus:border-fuchsia-500" />
+            <input id="sPhone" type="tel" dir="ltr" placeholder="رقم البايع (اختياري)" class="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2.5 text-right outline-none focus:border-fuchsia-500" />
+            <button class="w-full rounded-xl bg-slate-900 py-2.5 font-bold text-white">إضافة وتوليد رمز</button>
+          </form>
+          <p class="mt-2 text-xs text-slate-400">المعرّف: حروف إنگليزية صغيرة وأرقام و - فقط. يصير جزء من رابط البايع.</p>
+          <p id="addErr" class="mt-2 hidden rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-700"></p>
+        </section>
+
+        <section class="rounded-2xl bg-white p-4 shadow-sm lg:col-span-2">
+          <h2 class="mb-3 font-bold">🏪 البايعين</h2>
+          <div id="sellers" class="space-y-3"></div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <!-- نافذة بيانات البايع -->
+  <div id="creds" class="fixed inset-0 z-30 hidden items-center justify-center bg-slate-900/50 p-4">
+    <div class="w-full max-w-lg rounded-2xl bg-white p-5 shadow-xl">
+      <h3 class="mb-1 text-lg font-bold">بيانات البايع</h3>
+      <p class="mb-3 text-xs text-rose-600">احفظ الرمز هسه. ما يظهر مرة ثانية (تگدر تولّد رمز جديد بأي وقت).</p>
+      <pre id="credsText" class="whitespace-pre-wrap rounded-xl bg-slate-50 p-3 text-sm leading-7"></pre>
+      <div class="mt-3 flex gap-2">
+        <button id="copyCreds" class="flex-1 rounded-xl bg-green-600 py-2.5 font-bold text-white">📋 نسخ الرسالة للبايع</button>
+        <button id="closeCreds" class="rounded-xl border border-slate-300 px-4 py-2.5 text-sm">إغلاق</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="pointer-events-none fixed bottom-5 left-1/2 z-40 -translate-x-1/2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white opacity-0 shadow-lg transition"></div>
+
+<script>
+(function () {
+  const { db, escapeHtml: esc, formatDate } = window.LOL;
+  const $ = id => document.getElementById(id);
+  let pin = localStorage.getItem("lol_owner") || "";
+  let sellers = [];
+
+  const base = () => location.origin + location.pathname.replace(/owner(\.html)?$/, "");
+  const shopLink = slug => base() + (slug === (window.APP_CONFIG.DEFAULT_SLUG || "") ? "" : "?s=" + encodeURIComponent(slug));
+  const adminLink = () => base() + "admin";
+  function toast(m) { const t = $("toast"); t.textContent = m; t.style.opacity = 1; clearTimeout(t._h); t._h = setTimeout(() => t.style.opacity = 0, 2200); }
+  async function copyText(text) {
+    try { await navigator.clipboard.writeText(text); }
+    catch (_) { const t = document.createElement("textarea"); t.value = text; document.body.appendChild(t); t.select(); document.execCommand("copy"); t.remove(); }
+  }
+  function newPin() {
+    const a = "ABCDEFGHJKMNPQRSTUVWXYZ23456789", r = crypto.getRandomValues(new Uint32Array(10));
+    return Array.from(r, x => a[x % a.length]).join("");
+  }
+
+  async function rpc(name, args = {}) {
+    const { data, error } = await db.rpc(name, { p_pin: pin, ...args });
+    if (error) {
+      if (String(error.message).includes("unauthorized")) { localStorage.removeItem("lol_owner"); location.reload(); }
+      throw error;
+    }
+    return data;
+  }
+
+  $("loginForm").addEventListener("submit", async e => {
+    e.preventDefault();
+    const p = $("oPin").value;
+    const { data } = await db.rpc("owner_login", { p_pin: p });
+    if (!data) { $("loginErr").textContent = "الرمز غير صحيح."; $("loginErr").classList.remove("hidden"); return; }
+    pin = p; localStorage.setItem("lol_owner", pin); start();
+  });
+  $("logout").onclick = () => { localStorage.removeItem("lol_owner"); location.reload(); };
+  $("refresh").onclick = () => { load(); toast("تم التحديث"); };
+
+  function start() { $("loginView").classList.add("hidden"); $("appView").classList.remove("hidden"); load(); }
+
+  async function load() {
+    try { sellers = await rpc("owner_list_sellers"); render(); } catch (e) { toast("تعذر التحميل"); }
+  }
+
+  function render() {
+    $("stSellers").textContent = sellers.length;
+    $("stActive").textContent = sellers.filter(s => s.is_active).length;
+    $("stOrders").textContent = sellers.reduce((a, s) => a + s.orders_total, 0);
+    $("st7d").textContent = sellers.reduce((a, s) => a + s.orders_7d, 0);
+    $("sellers").innerHTML = sellers.map(s => `
+      <div class="rounded-xl border border-slate-200 p-3 ${s.is_active ? "" : "bg-slate-50 opacity-70"}">
+        <div class="flex flex-wrap items-center gap-2">
+          <p class="font-bold">${esc(s.name || s.slug)}</p>
+          <span class="rounded-md bg-slate-100 px-2 py-0.5 text-xs" dir="ltr">${esc(s.slug)}</span>
+          <span class="rounded-md px-2 py-0.5 text-xs font-semibold ${s.is_active ? "bg-emerald-100 text-emerald-800" : "bg-rose-100 text-rose-700"}">${s.is_active ? "مفعّل" : "موقوف"}</span>
+          ${s.phone ? `<span class="text-xs text-slate-500" dir="ltr">${esc(s.phone)}</span>` : ""}
+        </div>
+        <div class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-600">
+          <span>الطلبات: <b>${s.orders_total}</b></span>
+          <span class="text-amber-700">جديد: <b>${s.orders_new}</b></span>
+          <span class="text-emerald-700">مؤكد: <b>${s.orders_confirmed}</b></span>
+          <span class="text-indigo-700">آخر 7 أيام: <b>${s.orders_7d}</b></span>
+          <span>القطع: <b>${s.products}</b></span>
+          <span class="text-slate-400">آخر طلب: ${s.last_order_at ? esc(formatDate(s.last_order_at)) : "—"}</span>
+        </div>
+        <p class="mt-2 truncate text-xs text-slate-500" dir="ltr">${esc(shopLink(s.slug))}</p>
+        <div class="mt-2 flex flex-wrap gap-2">
+          <button data-act="link" data-slug="${esc(s.slug)}" class="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold hover:bg-slate-50">🔗 نسخ رابط الحجز</button>
+          <a href="${esc(shopLink(s.slug))}" target="_blank" rel="noopener" class="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold hover:bg-slate-50">👁️ فتح الصفحة</a>
+          <button data-act="pin" data-slug="${esc(s.slug)}" class="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold hover:bg-slate-50">🔑 رمز جديد</button>
+          <button data-act="toggle" data-slug="${esc(s.slug)}" data-active="${s.is_active}" class="rounded-lg px-3 py-1.5 text-xs font-semibold ${s.is_active ? "bg-rose-50 text-rose-700 hover:bg-rose-100" : "bg-emerald-50 text-emerald-700 hover:bg-emerald-100"}">${s.is_active ? "⏸️ إيقاف" : "▶️ تفعيل"}</button>
+        </div>
+      </div>`).join("") || '<p class="py-6 text-center text-slate-400">لا يوجد بايعين بعد</p>';
+  }
+
+  function showCreds(s, p) {
+    const text = `أهلاً ${s.name || s.slug} 👋\nهذا حسابك بدفتر طلبات اللايف:\n\n🛍️ رابط الحجز للزبائن (حطه باللايف):\n${shopLink(s.slug)}\n\n📒 لوحة الطلبات مالتك:\n${adminLink()}\nالمعرّف: ${s.slug}\nالرمز: ${p}`;
+    $("credsText").textContent = text;
+    $("creds").classList.remove("hidden"); $("creds").classList.add("flex");
+  }
+  $("copyCreds").onclick = async () => { await copyText($("credsText").textContent); toast("تم النسخ"); };
+  $("closeCreds").onclick = () => { $("creds").classList.add("hidden"); $("creds").classList.remove("flex"); };
+
+  $("addForm").addEventListener("submit", async e => {
+    e.preventDefault();
+    $("addErr").classList.add("hidden");
+    const slug = $("sSlug").value.trim().toLowerCase(), name = $("sName").value.trim(), phone = $("sPhone").value.trim();
+    if (!/^[a-z0-9][a-z0-9-]{1,30}$/.test(slug)) { $("addErr").textContent = "المعرّف لازم يكون حروف إنگليزية صغيرة أو أرقام (حرفين على الأقل)."; $("addErr").classList.remove("hidden"); return; }
+    if (sellers.some(s => s.slug === slug)) { $("addErr").textContent = "هذا المعرّف مستخدم."; $("addErr").classList.remove("hidden"); return; }
+    const p = newPin();
+    try {
+      await rpc("owner_upsert_seller", { p_slug: slug, p_name: name, p_phone: phone || null, p_new_pin: p });
+      $("addForm").reset(); await load(); showCreds({ slug, name }, p);
+    } catch (err) { $("addErr").textContent = "تعذر الإضافة."; $("addErr").classList.remove("hidden"); }
+  });
+
+  $("sellers").addEventListener("click", async e => {
+    const b = e.target.closest("[data-act]"); if (!b) return;
+    const s = sellers.find(x => x.slug === b.dataset.slug); if (!s) return;
+    if (b.dataset.act === "link") { await copyText(shopLink(s.slug)); toast("تم نسخ رابط الحجز"); }
+    if (b.dataset.act === "pin") {
+      const p = newPin();
+      try { await rpc("owner_upsert_seller", { p_slug: s.slug, p_name: s.name, p_phone: s.phone, p_new_pin: p }); showCreds(s, p); }
+      catch (_) { toast("تعذر توليد الرمز"); }
+    }
+    if (b.dataset.act === "toggle") {
+      try { await rpc("owner_set_seller_active", { p_slug: s.slug, p_active: b.dataset.active !== "true" }); load(); }
+      catch (_) { toast("تعذر التغيير"); }
+    }
+  });
+
+  if (pin && db) start();
+})();
+</script>
+</body>
+</html>
