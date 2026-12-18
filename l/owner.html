@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="robots" content="noindex" />
-  <title>لوحة المالك | دفتر طلبات اللايف</title>
+  <title>لوحة المالك | حجزلي</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <script src="https://cdn.tailwindcss.com"></script>
@@ -37,7 +37,7 @@
     <header class="sticky top-0 z-20 border-b border-slate-200 bg-white/90 backdrop-blur">
       <div class="mx-auto flex max-w-6xl items-center gap-2 px-4 py-3">
         <span class="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-900 text-white">👑</span>
-        <div><p class="text-sm font-bold leading-tight">لوحة المالك</p><p class="text-xs text-slate-500">دفتر طلبات اللايف</p></div>
+        <div><p class="text-sm font-bold leading-tight">لوحة المالك</p><p class="text-xs text-slate-500">حجزلي</p></div>
         <div class="ms-auto flex gap-2">
           <button id="refresh" class="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold hover:bg-slate-50">🔄 تحديث</button>
           <button id="logout" class="rounded-lg px-3 py-2 text-sm text-slate-500 hover:bg-slate-100">خروج</button>
@@ -50,8 +50,10 @@
         <div class="rounded-2xl bg-white p-4 shadow-sm"><p class="text-xs text-slate-500">البايعين</p><p id="stSellers" class="text-2xl font-bold">0</p></div>
         <div class="rounded-2xl bg-white p-4 shadow-sm"><p class="text-xs text-emerald-600">المفعّلين</p><p id="stActive" class="text-2xl font-bold text-emerald-600">0</p></div>
         <div class="rounded-2xl bg-white p-4 shadow-sm"><p class="text-xs text-slate-500">كل الطلبات</p><p id="stOrders" class="text-2xl font-bold">0</p></div>
-        <div class="rounded-2xl bg-white p-4 shadow-sm"><p class="text-xs text-indigo-600">طلبات آخر 7 أيام</p><p id="st7d" class="text-2xl font-bold text-indigo-600">0</p></div>
+        <div class="rounded-2xl bg-white p-4 shadow-sm"><p class="text-xs text-indigo-600">الدخل الشهري المتوقع</p><p id="stIncome" class="text-2xl font-bold text-indigo-600">0</p></div>
       </div>
+      <div id="alerts" class="hidden space-y-2"></div>
+      <p class="text-xs text-slate-500">طلبات آخر 7 أيام لكل البايعين: <b id="st7d">0</b> · <a href="pricing" target="_blank" class="text-indigo-600 underline">صفحة الأسعار</a></p>
 
       <div class="grid gap-5 lg:grid-cols-3">
         <section class="rounded-2xl bg-white p-4 shadow-sm">
@@ -95,6 +97,18 @@
   const $ = id => document.getElementById(id);
   let pin = localStorage.getItem("lol_owner") || "";
   let sellers = [];
+  const C = window.APP_CONFIG;
+  const PLANS = { trial: "تجربة مجانية", monthly: "شهري", founder: "عرض المؤسسين", owner: "متجر المالك" };
+  const price = p => p === "monthly" ? C.MONTHLY_PRICE : p === "founder" ? C.FOUNDER_PRICE : 0;
+  const money = n => Number(n).toLocaleString("en-US") + " د.ع";
+  const fmtDay = d => d ? new Date(d + "T00:00:00").toLocaleDateString("en-GB") : "";
+  function subBadge(s) {
+    if (s.plan === "owner") return '<span class="rounded-md bg-slate-900 px-2 py-0.5 text-xs font-semibold text-white">متجر المالك</span>';
+    const d = s.days_left;
+    const cls = d === null ? "bg-slate-100 text-slate-600" : d < 0 ? "bg-rose-600 text-white" : d <= 3 ? "bg-amber-400 text-amber-950" : "bg-indigo-100 text-indigo-800";
+    const txt = d === null ? "بدون تاريخ" : d < 0 ? `منتهي من ${-d} يوم` : d === 0 ? "ينتهي اليوم" : `باقي ${d} يوم`;
+    return `<span class="rounded-md px-2 py-0.5 text-xs font-semibold ${cls}">${esc(PLANS[s.plan] || s.plan)} · ${txt}</span>`;
+  }
 
   const base = () => location.origin + location.pathname.replace(/owner(\.html)?$/, "");
   const shopLink = slug => base() + (slug === (window.APP_CONFIG.DEFAULT_SLUG || "") ? "" : "?s=" + encodeURIComponent(slug));
@@ -139,14 +153,28 @@
     $("stActive").textContent = sellers.filter(s => s.is_active).length;
     $("stOrders").textContent = sellers.reduce((a, s) => a + s.orders_total, 0);
     $("st7d").textContent = sellers.reduce((a, s) => a + s.orders_7d, 0);
+    $("stIncome").textContent = money(sellers.filter(s => s.is_active && s.days_left !== null && s.days_left >= 0).reduce((a, s) => a + price(s.plan), 0));
+    const warn = sellers.filter(s => s.plan !== "owner" && s.days_left !== null && s.days_left <= 3);
+    $("alerts").classList.toggle("hidden", !warn.length);
+    $("alerts").innerHTML = warn.map(s => `<div class="rounded-xl px-4 py-2.5 text-sm font-semibold ${s.days_left < 0 ? "bg-rose-100 text-rose-800" : "bg-amber-100 text-amber-900"}">
+      ${s.days_left < 0 ? "🔴" : "🟡"} ${esc(s.name || s.slug)}: ${s.days_left < 0 ? `انتهى اشتراكه من ${-s.days_left} يوم${s.is_active ? " (بعده مفعّل، توقفه؟)" : ""}` : s.days_left === 0 ? "اشتراكه ينتهي اليوم" : `اشتراكه ينتهي خلال ${s.days_left} يوم`}</div>`).join("");
     $("sellers").innerHTML = sellers.map(s => `
       <div class="rounded-xl border border-slate-200 p-3 ${s.is_active ? "" : "bg-slate-50 opacity-70"}">
         <div class="flex flex-wrap items-center gap-2">
           <p class="font-bold">${esc(s.name || s.slug)}</p>
           <span class="rounded-md bg-slate-100 px-2 py-0.5 text-xs" dir="ltr">${esc(s.slug)}</span>
           <span class="rounded-md px-2 py-0.5 text-xs font-semibold ${s.is_active ? "bg-emerald-100 text-emerald-800" : "bg-rose-100 text-rose-700"}">${s.is_active ? "مفعّل" : "موقوف"}</span>
+          ${subBadge(s)}
           ${s.phone ? `<span class="text-xs text-slate-500" dir="ltr">${esc(s.phone)}</span>` : ""}
         </div>
+        ${s.plan === "owner" ? "" : `<div class="mt-2 flex flex-wrap items-center gap-2 rounded-lg bg-slate-50 p-2 text-xs">
+          <span class="text-slate-500">الاشتراك ينتهي: <b dir="ltr">${s.paid_until ? esc(fmtDay(s.paid_until)) : "—"}</b></span>
+          <select data-plan="${esc(s.slug)}" class="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs">
+            ${["trial", "monthly", "founder"].map(p => `<option value="${p}" ${s.plan === p ? "selected" : ""}>${PLANS[p]}${price(p) ? " (" + money(price(p)) + ")" : ""}</option>`).join("")}
+          </select>
+          <button data-act="renew" data-slug="${esc(s.slug)}" class="rounded-md bg-indigo-600 px-2.5 py-1 font-semibold text-white hover:bg-indigo-700">+ شهر (30 يوم)</button>
+          <button data-act="week" data-slug="${esc(s.slug)}" class="rounded-md border border-slate-300 bg-white px-2.5 py-1 font-semibold hover:bg-slate-100">+ أسبوع</button>
+        </div>`}
         <div class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-600">
           <span>الطلبات: <b>${s.orders_total}</b></span>
           <span class="text-amber-700">جديد: <b>${s.orders_new}</b></span>
@@ -165,8 +193,8 @@
       </div>`).join("") || '<p class="py-6 text-center text-slate-400">لا يوجد بايعين بعد</p>';
   }
 
-  function showCreds(s, p) {
-    const text = `أهلاً ${s.name || s.slug} 👋\nهذا حسابك بدفتر طلبات اللايف:\n\n🛍️ رابط الحجز للزبائن (حطه باللايف):\n${shopLink(s.slug)}\n\n📒 لوحة الطلبات مالتك:\n${adminLink()}\nالمعرّف: ${s.slug}\nالرمز: ${p}`;
+  function showCreds(s, p, isNew) {
+    const text = `أهلاً ${s.name || s.slug} 👋\nهذا حسابك بحجزلي${isNew ? ` (تجربة مجانية ${C.TRIAL_DAYS} أيام)` : ""}:\n\n🛍️ رابط الحجز للزبائن (حطه باللايف):\n${shopLink(s.slug)}\n\n📒 لوحة الطلبات مالتك:\n${adminLink()}\nالمعرّف: ${s.slug}\nالرمز: ${p}`;
     $("credsText").textContent = text;
     $("creds").classList.remove("hidden"); $("creds").classList.add("flex");
   }
@@ -182,7 +210,7 @@
     const p = newPin();
     try {
       await rpc("owner_upsert_seller", { p_slug: slug, p_name: name, p_phone: phone || null, p_new_pin: p });
-      $("addForm").reset(); await load(); showCreds({ slug, name }, p);
+      $("addForm").reset(); await load(); showCreds({ slug, name }, p, true);
     } catch (err) { $("addErr").textContent = "تعذر الإضافة."; $("addErr").classList.remove("hidden"); }
   });
 
@@ -194,6 +222,13 @@
       const p = newPin();
       try { await rpc("owner_upsert_seller", { p_slug: s.slug, p_name: s.name, p_phone: s.phone, p_new_pin: p }); showCreds(s, p); }
       catch (_) { toast("تعذر توليد الرمز"); }
+    }
+    if (b.dataset.act === "renew" || b.dataset.act === "week") {
+      const plan = document.querySelector(`[data-plan="${CSS.escape(s.slug)}"]`).value;
+      try {
+        const r = await rpc("owner_set_subscription", { p_slug: s.slug, p_plan: plan, p_days: b.dataset.act === "renew" ? 30 : 7 });
+        toast("صار ينتهي " + fmtDay(r.paid_until)); load();
+      } catch (_) { toast("تعذر التجديد"); }
     }
     if (b.dataset.act === "toggle") {
       try { await rpc("owner_set_seller_active", { p_slug: s.slug, p_active: b.dataset.active !== "true" }); load(); }

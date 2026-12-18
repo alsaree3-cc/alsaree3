@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="robots" content="noindex" />
-  <title>لوحة البائع | دفتر طلبات اللايف</title>
+  <title>لوحة البائع | حجزلي</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <script src="https://cdn.tailwindcss.com"></script>
@@ -26,7 +26,7 @@
     <form id="loginForm" class="w-full max-w-sm space-y-4 rounded-2xl bg-white p-6 shadow-lg">
       <div class="text-center">
         <div class="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-rose-500 to-fuchsia-700 text-2xl text-white">📒</div>
-        <h1 class="text-xl font-bold">دفتر طلبات اللايف</h1>
+        <h1 class="text-xl font-bold">حجزلي</h1>
         <p class="text-sm text-slate-500">دخول البائع</p>
       </div>
       <div>
@@ -49,7 +49,7 @@
         <div class="flex items-center gap-2">
           <span class="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-rose-500 to-fuchsia-700 text-white">📒</span>
           <div>
-            <p class="text-sm font-bold leading-tight">دفتر طلبات اللايف</p>
+            <p class="text-sm font-bold leading-tight">حجزلي</p>
             <p class="text-xs text-slate-500" dir="ltr" id="whoami"></p>
           </div>
         </div>
@@ -62,6 +62,7 @@
     </header>
 
     <main class="mx-auto max-w-6xl space-y-5 px-4 py-5">
+      <div id="subBanner" class="hidden rounded-2xl px-4 py-3 text-sm font-semibold"></div>
       <!-- إحصائيات -->
       <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <div class="rounded-2xl bg-white p-4 shadow-sm"><p class="text-xs text-slate-500">كل الطلبات</p><p id="stAll" class="text-2xl font-bold">0</p></div>
@@ -191,9 +192,21 @@
   function start() {
     $("loginView").classList.add("hidden"); $("appView").classList.remove("hidden");
     $("whoami").textContent = session.slug;
-    loadAll();
+    loadAll(); loadSub();
     clearInterval(timer);
     timer = setInterval(loadOrders, Math.max(5, cfg.AUTO_REFRESH_SECONDS || 10) * 1000);
+  }
+
+  async function loadSub() {
+    try {
+      const s = await rpc("seller_info");
+      if (s.name) $("whoami").textContent = s.name + " · " + session.slug;
+      const b = $("subBanner"), d = s.days_left;
+      if (d === null || d === undefined || d > 3) { b.classList.add("hidden"); return; }
+      b.className = "rounded-2xl px-4 py-3 text-sm font-semibold " + (d < 0 ? "bg-rose-100 text-rose-800" : "bg-amber-100 text-amber-800");
+      b.textContent = d < 0 ? "⚠️ انتهى اشتراكك. تواصل ويا الإدارة حتى تجدده وما يتوقف متجرك."
+        : (s.plan === "trial" ? `🎁 تجربتك المجانية تنتهي خلال ${d} يوم. تواصل ويا الإدارة للاشتراك.` : `⏳ اشتراكك ينتهي خلال ${d} يوم. تواصل ويا الإدارة للتجديد.`);
+    } catch (_) {}
   }
 
   async function loadAll() { await Promise.all([loadOrders(), loadProducts()]); }
